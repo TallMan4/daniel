@@ -1,0 +1,1143 @@
+-- Pichus V4 (Vape V4 Dark UI + Gear Settings Drawer + AI Assistant + NPC ESP + Fixed Killaura)
+-- Repo file: https://github.com/TallMan4/daniel/blob/main/PichusV4
+local Options = ...
+Options = type(Options) == "table" and Options or {}
+
+local env = (getgenv and getgenv()) or _G
+if env.__MyHub then pcall(env.__MyHub.Unload) end
+
+local Config = { Closet = Options.Closet == true, Premium = Options.Premium == true }
+
+local Players         = game:GetService("Players")
+local RunService      = game:GetService("RunService")
+local UIS             = game:GetService("UserInputService")
+local StarterGui      = game:GetService("StarterGui")
+local Lighting        = game:GetService("Lighting")
+local HttpService     = game:GetService("HttpService")
+local LP              = Players.LocalPlayer
+
+local BG      = Color3.fromRGB(16, 17, 20)
+local CARD    = Color3.fromRGB(22, 23, 27)
+local ROW     = Color3.fromRGB(30, 32, 38)
+local ROW_SUB = Color3.fromRGB(20, 21, 25)
+local BORDER  = Color3.fromRGB(42, 45, 53)
+local TXT     = Color3.fromRGB(226, 230, 238)
+local DIM     = Color3.fromRGB(122, 128, 140)
+
+local THEME_ORDER = { "Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink", "White" }
+local THEMES = {
+    Red    = Color3.fromRGB(235, 65, 65),
+    Orange = Color3.fromRGB(255, 135, 45),
+    Yellow = Color3.fromRGB(245, 205, 55),
+    Green  = Color3.fromRGB(60, 200, 110),
+    Teal   = Color3.fromRGB(0, 168, 146),
+    Blue   = Color3.fromRGB(47, 122, 229),
+    Purple = Color3.fromRGB(150, 110, 255),
+    Pink   = Color3.fromRGB(255, 120, 190),
+    White  = Color3.fromRGB(235, 235, 240),
+}
+
+local FONT_ORDER = { "Gotham", "GothamMedium", "GothamBold", "RobotoMono", "Code" }
+local FONTS = {
+    Gotham       = Enum.Font.Gotham,
+    GothamMedium = Enum.Font.GothamMedium,
+    GothamBold   = Enum.Font.GothamBold,
+    RobotoMono   = Enum.Font.RobotoMono,
+    Code         = Enum.Font.Code,
+}
+
+local LAYOUT_REF = Vector2.new(2560, 1009)
+local LAYOUT_MAIN = { x = 14, y = 58 }
+local LAYOUT_CATS = {
+    { name = "Combat",    x = 212,  y = 58, open = true },
+    { name = "Blatant",   x = 410,  y = 58, open = true },
+    { name = "Render",    x = 608,  y = 58, open = true },
+    { name = "Utility",   x = 806,  y = 58, open = true },
+    { name = "World",     x = 1004, y = 58, open = true },
+    { name = "Inventory", x = 1202, y = 58, open = true },
+    { name = "Minigames", x = 1400, y = 58, open = true },
+    { name = "AirHits",   x = 1598, y = 58, open = true },
+}
+
+local function mk(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
+
+local SFILE = "PichusV4_settings.json"
+local Saved = {}
+if isfile and readfile then
+    pcall(function()
+        if isfile(SFILE) then Saved = HttpService:JSONDecode(readfile(SFILE)) end
+    end)
+end
+if type(Saved) ~= "table" then Saved = {} end
+
+local function initValues(def, saved)
+    def.Values, def.Show = def.Values or {}, def.Show or {}
+    for _, o in ipairs(def.Options or {}) do
+        local d = o.Default
+        if d == nil and o.Type == "Cycle" then d = o.List[1] end
+        def.Values[o.Name] = d
+    end
+    if type(saved) == "table" then
+        for k, v in pairs(saved) do
+            if def.Values[k] ~= nil and type(v) == type(def.Values[k]) then def.Values[k] = v end
+        end
+    end
+end
+
+local GuiS = { Options = {
+    { Name = "GUI Scale",        Type = "Slider", Min = 65, Max = 135, Default = 100 },
+    { Name = "Font",             Type = "Cycle",  List = FONT_ORDER,  Default = "GothamMedium" },
+    { Name = "Blur background",  Type = "Toggle", Default = true },
+    { Name = "Blur intensity",   Type = "Slider", Min = 0, Max = 30,    Default = 14 },
+    { Name = "HUD blur",         Type = "Toggle", Default = true },
+    { Name = "GUI shadows",      Type = "Toggle", Default = true },
+    { Name = "Show tooltips",    Type = "Toggle", Default = true },
+    { Name = "Auto rescale",     Type = "Toggle", Default = false },
+    { Name = "Arraylist",        Type = "Toggle", Default = true },
+    { Name = "Notifications",    Type = "Toggle", Default = true },
+    { Name = "Toggle alert",     Type = "Toggle", Default = true },
+    { Name = "AI Assistant",     Type = "Toggle", Default = true },
+} }
+initValues(GuiS, Saved.Gui)
+
+local Hub = {
+    Modules = {}, Connections = {}, Config = Config, Quiet = false,
+    GuiBind = Enum.KeyCode.RightShift, Binds = {}, Favs = {}, AvoidUsers = {},
+}
+local ui = {
+    conns = {}, rows = {}, menuVisible = true, catCollapsed = {},
+    settingsOpen = false, settingsPage = "Root", aiHistory = { "Ask Pichus AI: binds, Killaura, NPC ESP, themes." },
+}
+
+if type(Saved.GuiBind) == "string" then
+    local ok, kc = pcall(function() return Enum.KeyCode[Saved.GuiBind] end)
+    if ok and kc then Hub.GuiBind = kc end
+end
+if type(Saved.Binds) == "table" then
+    for n, k in pairs(Saved.Binds) do
+        local ok, kc = pcall(function() return Enum.KeyCode[k] end)
+        if ok and kc then Hub.Binds[n] = kc end
+    end
+end
+if type(Saved.Favs) == "table" then
+    for n, v in pairs(Saved.Favs) do if v == true then Hub.Favs[n] = true end end
+end
+if type(Saved.AvoidUsers) == "table" then
+    for _, u in ipairs(Saved.AvoidUsers) do
+        if type(u) == "string" and u ~= "" then table.insert(Hub.AvoidUsers, u:lower()) end
+    end
+end
+
+local function saveSettings()
+    if not writefile then return end
+    local data = {
+        Gui = GuiS.Values, GuiBind = Hub.GuiBind and Hub.GuiBind.Name or "RightShift",
+        Binds = {}, Favs = Hub.Favs, AvoidUsers = Hub.AvoidUsers,
+    }
+    for n, k in pairs(Hub.Binds) do data.Binds[n] = k.Name end
+    pcall(writefile, SFILE, HttpService:JSONEncode(data))
+end
+
+function Hub.SetBind(name, keyCode)
+    if not Hub.Modules[name] then return end
+    Hub.Binds[name] = keyCode
+    saveSettings()
+    if ui.refresh then ui.refresh() end
+end
+
+function Hub.ClearBind(name)
+    Hub.Binds[name] = nil
+    saveSettings()
+    if ui.refresh then ui.refresh() end
+end
+
+function Hub.Notify(title, text, duration)
+    if Config.Closet or Hub.Quiet or not GuiS.Values.Notifications then return end
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = tostring(title), Text = tostring(text), Duration = duration or 3,
+        })
+    end)
+end
+
+local function cleanup(def)
+    for _, j in ipairs(def.Jan) do
+        local t = typeof(j)
+        if t == "RBXScriptConnection" then j:Disconnect()
+        elseif t == "Instance" then j:Destroy()
+        elseif t == "function" then pcall(j) end
+    end
+    table.clear(def.Jan)
+end
+
+local function myRoot() local c = LP.Character return c and c:FindFirstChild("HumanoidRootPart") end
+local function myHum()  local c = LP.Character return c and c:FindFirstChildOfClass("Humanoid") end
+local function myTool() local c = LP.Character return c and c:FindFirstChildOfClass("Tool") end
+local function accent() return THEMES[GuiS.Values.Theme or "Blue"] or THEMES.Blue end
+local function currentFont() return FONTS[GuiS.Values.Font] or Enum.Font.GothamMedium end
+
+local function rayParams()
+    local p = RaycastParams.new()
+    p.FilterType = Enum.RaycastFilterType.Exclude
+    p.FilterDescendantsInstances = { LP.Character }
+    return p
+end
+
+local function isSameTeam(player)
+    if not player or not LP.Team or not player.Team then return false end
+    return LP.Team == player.Team
+end
+
+local function isInvisibleChar(model)
+    local parts, hidden = 0, 0
+    for _, d in ipairs(model:GetDescendants()) do
+        if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+            parts += 1
+            if d.Transparency >= 0.9 then hidden += 1 end
+        end
+    end
+    return parts > 0 and (hidden / parts) >= 0.8
+end
+
+local function canSeePart(part)
+    local cam = workspace.CurrentCamera
+    if not cam or not part then return false end
+    local origin = cam.CFrame.Position
+    local hit = workspace:Raycast(origin, part.Position - origin, rayParams())
+    return hit == nil or hit.Instance:IsDescendantOf(part.Parent)
+end
+
+local function eachTarget(fn, opts)
+    opts = opts or {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP then
+            if opts.teamCheck and isSameTeam(p) then continue end
+            local c = p.Character
+            if c then
+                local r, h = c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 then
+                    if opts.ignoreInvisible and isInvisibleChar(c) then continue end
+                    if opts.ignoreWalls and not canSeePart(r) then continue end
+                    fn(p, c, r, h)
+                end
+            end
+        end
+    end
+    if opts.includeNPCs and not opts.playersOnly then
+        for _, m in ipairs(workspace:GetDescendants()) do
+            if m:IsA("Model") and not Players:GetPlayerFromCharacter(m) then
+                local r, h = m:FindFirstChild("HumanoidRootPart"), m:FindFirstChildOfClass("Humanoid")
+                if r and h and h.Health > 0 then
+                    if opts.ignoreInvisible and isInvisibleChar(m) then continue end
+                    if opts.ignoreWalls and not canSeePart(r) then continue end
+                    fn(nil, m, r, h)
+                end
+            end
+        end
+    end
+end
+
+local function nearest(maxDist, opts)
+    local r = myRoot()
+    if not r then return nil end
+    local best, bestD
+    eachTarget(function(_, _, tr)
+        local d = (tr.Position - r.Position).Magnitude
+        if d <= maxDist and (not bestD or d < bestD) then best, bestD = tr, d end
+    end, opts)
+    return best, bestD
+end
+
+local function sendFront180Hit(maxRange)
+    local r, tool = myRoot(), myTool()
+    if not r or not tool then return false end
+    local range = maxRange or 18
+    local hitAny = false
+    eachTarget(function(_, _, tr)
+        local delta = tr.Position - r.Position
+        local dist = delta.Magnitude
+        if dist <= range and dist > 0.05 then
+            local ang = math.deg(math.acos(math.clamp(r.CFrame.LookVector:Dot(delta.Unit), -1, 1)))
+            if ang <= 90 then -- 180-degree front arc (-90 to +90)
+                hitAny = true
+            end
+        end
+    end, { includeNPCs = true, ignoreWalls = false, ignoreInvisible = false })
+    tool:Activate()
+    return hitAny
+end
+
+local function hasFuryPotion()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and (hum:GetAttribute("Fury") or hum:GetAttribute("FuryPotion")) then return true end
+    local bp = LP:FindFirstChildOfClass("Backpack")
+    for _, container in ipairs({ char, bp }) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                local n = item.Name:lower()
+                if n:find("fury", 1, true) and (n:find("potion", 1, true) or item:GetAttribute("Active")) then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function activeHitregInterval()
+    local m = Hub.Modules.HitregAdjuster
+    if not (m and m.on) then return 1 / 20 end
+    local V = m.impl.Values
+    local h = math.clamp(tonumber(V.Hitreg) or 35, 0, 36)
+    if h <= 0 then return math.huge end
+    local base = 10 / h
+    if h >= 35 then base = math.max(base, 10 / 36) end
+    if V["Fury scale"] and hasFuryPotion() then base *= 0.75 end
+    if V["Use umeko"] then base *= 0.92 end
+    return base
+end
+
+local function activateToolSafe(tool)
+    if not tool or not tool:IsA("Tool") then return end
+    local hf = Hub.Modules.HitFix
+    if hf and hf.on and hf.impl.Values["Snap handle"] then
+        local handle = tool:FindFirstChild("Handle")
+        local r = myRoot()
+        if handle and handle:IsA("BasePart") and r then handle.CFrame = r.CFrame * CFrame.new(0, 0, -2) end
+    end
+    tool:Activate()
+end
+
+local function module(def)
+    def.Jan = {}
+    initValues(def, (Saved.Mods or {})[def.Name])
+    def.Bind  = function(signal, fn) local c = signal:Connect(fn) table.insert(def.Jan, c) return c end
+    def.Track = function(x) table.insert(def.Jan, x) return x end
+    Hub.Modules[def.Name] = { impl = def, on = false }
+    return def
+end
+
+function Hub.Set(name, state)
+    local m = Hub.Modules[name]
+    if not m or m.on == state then return end
+    local def = m.impl
+    if def.Unavailable then
+        Hub.Notify(name, "unavailable: " .. def.Unavailable, 4)
+        return
+    end
+    if state then
+        local ok, err = pcall(def.Enable, def)
+        if not ok then
+            cleanup(def)
+            warn("[PichusV4] " .. name .. " failed: " .. tostring(err))
+            Hub.Notify(name, "error: " .. tostring(err), 5)
+            return
+        end
+        m.on = true
+    else
+        if def.Disable then pcall(def.Disable, def) end
+        cleanup(def)
+        m.on = false
+    end
+    if GuiS.Values["Toggle alert"] then Hub.Notify(name, state and "enabled" or "disabled", 2) end
+    if Hub.OnState then pcall(Hub.OnState, name) end
+end
+
+local function bind(signal, fn) local c = signal:Connect(fn) table.insert(Hub.Connections, c) return c end
+
+local function attach(inst)
+    local candidates = {}
+    if gethui then
+        local ok, h = pcall(gethui)
+        if ok and h then table.insert(candidates, h) end
+    end
+    local okCg, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okCg and cg then table.insert(candidates, cg) end
+    local pg = LP and LP:FindFirstChildOfClass("PlayerGui")
+    if pg then table.insert(candidates, pg) end
+    for _, parent in ipairs(candidates) do
+        local ok = pcall(function() inst.Parent = parent end)
+        if ok and inst.Parent == parent then return parent end
+    end
+    return nil
+end
+
+local fxGui = mk("ScreenGui", { Name = "PichusV4Fx", ResetOnSpawn = false, DisplayOrder = 998, IgnoreGuiInset = true })
+Hub.Root = attach(fxGui)
+if not Hub.Root then
+    fxGui:Destroy()
+    error("[PichusV4] no parent accepted the GUI")
+end
+Hub.Fx = fxGui
+
+function Hub.Unload()
+    Hub.Quiet, Hub.OnState = true, nil
+    for name, m in pairs(Hub.Modules) do if m.on then Hub.Set(name, false) end end
+    for _, c in ipairs(Hub.Connections) do pcall(c.Disconnect, c) end
+    table.clear(Hub.Connections)
+    for _, c in ipairs(ui.conns) do pcall(c.Disconnect, c) end
+    table.clear(ui.conns)
+    if Hub.Blur then Hub.Blur:Destroy() Hub.Blur = nil end
+    if Hub.Gui then Hub.Gui:Destroy() Hub.Gui = nil end
+    if Hub.Fx then Hub.Fx:Destroy() Hub.Fx = nil end
+    env.__MyHub = nil
+end
+env.__MyHub = Hub
+
+-- MODULES
+module({
+    Name = "AimAssist", Category = "Combat",
+    Options = {
+        { Name = "Aim perspective",  Type = "Cycle",  List = { "First person", "Third person", "Dynamic" }, Default = "First person" },
+        { Name = "Mode",             Type = "Cycle",  List = { "Adaptive", "Simple" }, Default = "Adaptive" },
+        { Name = "Target",           Type = "Cycle",  List = { "Players", "NPCs", "Both" }, Default = "Both" },
+        { Name = "Target mode",      Type = "Cycle",  List = { "Mouse", "Distance", "FOV" }, Default = "Mouse" },
+        { Name = "Target area",      Type = "Cycle",  List = { "Center", "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Center" },
+        { Name = "Activate keybind", Type = "Cycle",  List = { "Always", "Mouse2", "Mouse1", "E", "Q", "F", "LeftAlt", "C" }, Default = "Always" },
+        { Name = "Hold key",         Type = "Cycle",  List = { "None", "Mouse2", "E", "Q", "F", "LeftAlt", "C" }, Default = "None" },
+        { Name = "Require mouse down", Type = "Toggle", Default = false },
+        { Name = "Limit to items",   Type = "Toggle", Default = true },
+        { Name = "Ignore walls",     Type = "Toggle", Default = true },
+        { Name = "Ignore invisible", Type = "Toggle", Default = true },
+        { Name = "Team check",       Type = "Toggle", Default = true },
+        { Name = "Aim speed min",    Type = "Slider", Min = 1, Max = 30, Default = 3 },
+        { Name = "Aim speed max",    Type = "Slider", Min = 1, Max = 30, Default = 4 },
+        { Name = "Smoothness",       Type = "Slider", Min = 0, Max = 100, Default = 36 },
+        { Name = "Distance",         Type = "Slider", Min = 1, Max = 120, Default = 8 },
+        { Name = "Max angle",        Type = "Slider", Min = 1, Max = 180, Default = 113 },
+        { Name = "FOV radius",       Type = "Slider", Min = 20, Max = 600, Default = 180 },
+    },
+    Enable = function(self)
+        local keyMap = { E = Enum.KeyCode.E, Q = Enum.KeyCode.Q, F = Enum.KeyCode.F, LeftAlt = Enum.KeyCode.LeftAlt, C = Enum.KeyCode.C }
+        local function keyHeld(name)
+            if not name or name == "None" or name == "Always" then return true end
+            if name == "Mouse1" then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
+            if name == "Mouse2" then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
+            return keyMap[name] and UIS:IsKeyDown(keyMap[name]) or false
+        end
+        self.Bind(RunService.RenderStepped, function(dt)
+            local cam, r = workspace.CurrentCamera, myRoot()
+            if not cam or not r then return end
+            local V = self.Values
+            if not keyHeld(V["Activate keybind"]) or not keyHeld(V["Hold key"]) then return end
+            if V["Require mouse down"] and not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return end
+            if V["Limit to items"] and not myTool() then return end
+            local vp = cam.ViewportSize
+            local center = (V["Target mode"] == "Mouse") and UIS:GetMouseLocation() or Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+            local bestPos, bestScore
+            eachTarget(function(_, c, tr)
+                local part = c:FindFirstChild(V["Target area"] == "Center" and "HumanoidRootPart" or V["Target area"]) or tr
+                local delta = part.Position - cam.CFrame.Position
+                if delta.Magnitude > V.Distance then return end
+                local ang = math.deg(math.acos(math.clamp(cam.CFrame.LookVector:Dot(delta.Unit), -1, 1)))
+                if ang > V["Max angle"] then return end
+                local sp, on = cam:WorldToViewportPoint(part.Position)
+                if not on or sp.Z <= 0 then return end
+                local d2 = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                if V["Target mode"] == "FOV" and d2 > V["FOV radius"] then return end
+                local score = (V["Target mode"] == "Distance") and delta.Magnitude or (d2 + ang * 1.5)
+                if not bestScore or score < bestScore then bestPos, bestScore = part.Position, score end
+            end, {
+                includeNPCs = V.Target ~= "Players", playersOnly = V.Target == "Players",
+                teamCheck = V["Team check"], ignoreWalls = V["Ignore walls"], ignoreInvisible = V["Ignore invisible"],
+            })
+            if bestPos then
+                local speed = (V["Aim speed min"] + V["Aim speed max"]) * 0.5
+                local goal = CFrame.lookAt(cam.CFrame.Position, bestPos)
+                cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(speed * math.clamp(1 - (V.Smoothness / 110), 0.05, 0.95) * dt, 0, 1))
+            end
+        end)
+    end,
+})
+
+module({
+    Name = "ProjectileAimbot", Category = "Combat",
+    Options = {
+        { Name = "Target", Type = "Cycle", List = { "Players", "NPCs", "Both" }, Default = "Both" },
+        { Name = "FOV", Type = "Slider", Min = 0, Max = 1000, Default = 85 },
+        { Name = "Show FOV", Type = "Toggle", Default = false },
+        { Name = "Range", Type = "Slider", Min = 0, Max = 1000, Default = 307 },
+        { Name = "Horizontal prediction", Type = "Slider", Min = 0, Max = 10, Default = 1.46 },
+        { Name = "Vertical prediction", Type = "Slider", Min = 0, Max = 10, Default = 1.29 },
+        { Name = "Auto Charge", Type = "Toggle", Default = false },
+        { Name = "Ignore behind walls", Type = "Toggle", Default = true },
+    },
+    Enable = function(self)
+        local ring = self.Track(mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1 }, Hub.Fx))
+        local stroke = mk("UIStroke", { Color = accent(), Thickness = 1, Transparency = 0.4 }, ring)
+        mk("UICorner", { CornerRadius = UDim.new(1, 0) }, ring)
+        local lastCharge = 0
+        self.Bind(RunService.RenderStepped, function()
+            local cam, r = workspace.CurrentCamera, myRoot()
+            if not cam or not r then return end
+            local V, vp = self.Values, cam.ViewportSize
+            ring.Visible, ring.Position, ring.Size = V["Show FOV"] == true, UDim2.fromOffset(vp.X * 0.5, vp.Y * 0.5), UDim2.fromOffset(V.FOV, V.FOV)
+            stroke.Color = accent()
+            local bestPos
+            eachTarget(function(_, c, tr)
+                local vel = tr.AssemblyLinearVelocity
+                local pred = tr.Position + Vector3.new(vel.X * V["Horizontal prediction"] * 0.1, vel.Y * V["Vertical prediction"] * 0.1, vel.Z * V["Horizontal prediction"] * 0.1)
+                if (pred - r.Position).Magnitude <= V.Range then bestPos = pred end
+            end, { includeNPCs = V.Target ~= "Players", playersOnly = V.Target == "Players", ignoreWalls = V["Ignore behind walls"] })
+            local t = myTool()
+            if bestPos and V["Auto Charge"] and t and os.clock() - lastCharge > 0.35 then lastCharge = os.clock() t:Activate() end
+        end)
+    end,
+})
+
+module({
+    Name = "TriggerBot", Category = "Combat",
+    Options = {
+        { Name = "Distance", Type = "Slider", Min = 1, Max = 30, Default = 18 },
+        { Name = "Min delay ms", Type = "Slider", Min = 0, Max = 500, Default = 45 },
+        { Name = "Max delay ms", Type = "Slider", Min = 10, Max = 800, Default = 110 },
+        { Name = "Target NPCs", Type = "Toggle", Default = true },
+    },
+    Enable = function(self)
+        local mouse, nextFire = LP:GetMouse(), 0
+        self.Bind(RunService.Heartbeat, function()
+            local now = os.clock()
+            if now < nextFire then return end
+            local model = mouse.Target and mouse.Target:FindFirstAncestorOfClass("Model")
+            local pl = model and Players:GetPlayerFromCharacter(model)
+            if not model or pl == LP or (not pl and not self.Values["Target NPCs"]) then return end
+            local r, tr = myRoot(), model:FindFirstChild("HumanoidRootPart")
+            if r and tr and (tr.Position - r.Position).Magnitude <= self.Values.Distance and myTool() then
+                nextFire = now + (math.random(self.Values["Min delay ms"], math.max(self.Values["Min delay ms"] + 1, self.Values["Max delay ms"])) / 1000)
+                activateToolSafe(myTool())
+            end
+        end)
+    end,
+})
+
+module({
+    Name = "Reach", Category = "Combat",
+    Options = { { Name = "Attack range", Type = "Slider", Min = 1, Max = 18, Default = 18 }, { Name = "Mine range", Type = "Slider", Min = 1, Max = 30, Default = 30 } },
+    Enable = function(self)
+        self.saved = {}
+        self.Bind(RunService.Heartbeat, function()
+            local h = myTool() and myTool():FindFirstChild("Handle")
+            if h and h:IsA("BasePart") then
+                if not self.saved[h] then self.saved[h] = { h.Size, h.Massless } end
+                local s = self.Values["Attack range"]
+                h.Size, h.Massless = Vector3.new(s, s, s), true
+            end
+        end)
+    end,
+    Disable = function(self) for h, v in pairs(self.saved or {}) do if h.Parent then h.Size, h.Massless = v[1], v[2] end end self.saved = nil end,
+})
+
+module({
+    Name = "FastBreak", Category = "Combat",
+    Options = { { Name = "Break speed", Type = "Slider", Min = 0, Max = 30, Default = 0.25 }, { Name = "Bed check", Type = "Toggle", Default = true } },
+    Enable = function(self)
+        local bp = LP:FindFirstChildOfClass("Backpack")
+        for _, c in ipairs({ bp, LP.Character }) do
+            if c then for _, t in ipairs(c:GetChildren()) do if t:IsA("Tool") then t:SetAttribute("BreakSpeed", self.Values["Break speed"]) end end end
+        end
+    end,
+})
+
+module({
+    Name = "HitregAdjuster", Category = "Combat",
+    Options = { { Name = "Hitreg", Type = "Slider", Min = 0, Max = 36, Default = 35 }, { Name = "Fury scale", Type = "Toggle", Default = true } },
+    Enable = function(self) end,
+})
+
+module({
+    Name = "AutoClicker", Category = "Combat",
+    Options = { { Name = "CPS", Type = "Slider", Min = 1, Max = 36, Default = 14 } },
+    Enable = function(self)
+        local acc = 0
+        self.Bind(RunService.Heartbeat, function(dt)
+            acc += dt
+            if acc >= math.max(activeHitregInterval(), 1 / math.max(1, self.Values.CPS)) then
+                acc = 0
+                if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then activateToolSafe(myTool()) end
+            end
+        end)
+    end,
+})
+
+module({ Name = "Sprint", Category = "Combat", Enable = function(self)
+    self.Bind(RunService.Heartbeat, function() local h = myHum() if h and h.MoveDirection.Magnitude > 0 then h:SetAttribute("Sprinting", true) end end)
+end })
+
+module({
+    Name = "Velocity", Category = "Combat",
+    Options = { { Name = "Horizontal", Type = "Slider", Min = 0, Max = 100, Default = 0 }, { Name = "Vertical", Type = "Slider", Min = 0, Max = 100, Default = 100 } },
+    Enable = function(self)
+        local prev = Vector3.zero
+        self.Bind(RunService.Heartbeat, function()
+            local r = myRoot() if not r then return end
+            local v, d = r.AssemblyLinearVelocity, r.AssemblyLinearVelocity - prev
+            if Vector3.new(d.X, 0, d.Z).Magnitude > 25 then
+                r.AssemblyLinearVelocity = Vector3.new(prev.X + d.X * (self.Values.Horizontal / 100), prev.Y + d.Y * (self.Values.Vertical / 100), prev.Z + d.Z * (self.Values.Horizontal / 100))
+            end
+            prev = v
+        end)
+    end,
+})
+
+module({
+    Name = "HitFix", Category = "Combat",
+    Options = { { Name = "Snap handle", Type = "Toggle", Default = false } },
+    Enable = function(self)
+        self.Bind(RunService.Heartbeat, function()
+            local t = myTool() if not t then return end
+            for _, p in ipairs(t:GetDescendants()) do if p:IsA("BasePart") then p.CanQuery = true end end
+        end)
+    end,
+})
+
+module({
+    Name = "AirHits", Category = "AirHits",
+    Options = { { Name = "Chance", Type = "Slider", Min = 0, Max = 100, Default = 75 }, { Name = "Range", Type = "Slider", Min = 4, Max = 30, Default = 18 } },
+    Enable = function(self)
+        local last = 0
+        self.Bind(RunService.Heartbeat, function()
+            local r, h = myRoot(), myHum()
+            if not r or not h or h.FloorMaterial ~= Enum.Material.Air then return end
+            if nearest(self.Values.Range) and os.clock() - last >= activeHitregInterval() then last = os.clock() activateToolSafe(myTool()) end
+        end)
+    end,
+})
+
+module({
+    Name = "HitBoxes", Category = "Blatant",
+    Options = {
+        { Name = "Target", Type = "Cycle", List = { "Players", "NPCs", "Both" }, Default = "Both" },
+        { Name = "Expand amount", Type = "Slider", Min = 0, Max = 15, Default = 10 },
+        { Name = "Show hitboxes", Type = "Toggle", Default = true },
+        { Name = "Visible", Type = "Toggle", Default = false },
+    },
+    Enable = function(self)
+        self.saved, self.boxes = {}, {}
+        self.Bind(RunService.Heartbeat, function()
+            local V = self.Values
+            local ext, tr = math.clamp(V["Expand amount"], 0, 15), V.Visible and 0.7 or 1
+            for _, b in pairs(self.boxes) do b.Visible = false end
+            eachTarget(function(_, _, r)
+                if not self.saved[r] then self.saved[r] = { r.Size, r.Transparency, r.CanCollide } end
+                r.Size, r.Transparency, r.CanCollide = self.saved[r][1] + Vector3.new(ext, ext, ext), tr, false
+                local box = self.boxes[r] or mk("SelectionBox", { Adornee = r, Color3 = accent(), LineThickness = 0.03, SurfaceTransparency = 0.85 }, Hub.Root)
+                self.boxes[r] = box
+                box.Color3, box.Visible = accent(), V["Show hitboxes"] == true
+            end, { includeNPCs = V.Target ~= "Players", playersOnly = V.Target == "Players" })
+        end)
+    end,
+    Disable = function(self)
+        for _, b in pairs(self.boxes or {}) do if b.Parent then b:Destroy() end end
+        self.boxes = nil
+        for p, v in pairs(self.saved or {}) do if p.Parent then p.Size, p.Transparency, p.CanCollide = v[1], v[2], v[3] end end
+        self.saved = nil
+    end,
+})
+
+-- Fixed Killaura: defaults to swinging & targeting NPCs + Players; Swing only = false by default; Mouse down = false by default
+module({
+    Name = "Killaura", Category = "Blatant",
+    Options = {
+        { Name = "Target", Type = "Cycle", List = { "Both", "NPCs", "Players" }, Default = "Both" },
+        { Name = "Swing range", Type = "Slider", Min = 1, Max = 30, Default = 14 },
+        { Name = "Attack range", Type = "Slider", Min = 1, Max = 30, Default = 18 },
+        { Name = "Swing time", Type = "Slider", Min = 0.02, Max = 2, Default = 0.12 },
+        { Name = "Attack speed", Type = "Slider", Min = 0.02, Max = 2, Default = 0.08 },
+        { Name = "Swing only", Type = "Toggle", Default = false },
+        { Name = "Require mouse down", Type = "Toggle", Default = false },
+        { Name = "Limit to items", Type = "Toggle", Default = false },
+        { Name = "Show target", Type = "Toggle", Default = true },
+        { Name = "Face target", Type = "Toggle", Default = false },
+        { Name = "Ignore walls", Type = "Toggle", Default = false },
+        { Name = "Ignore invisible", Type = "Toggle", Default = false },
+    },
+    Enable = function(self)
+        local lastSwing, lastHit = 0, 0
+        local marker = self.Track(mk("SelectionBox", { Color3 = accent(), LineThickness = 0.04, Visible = false }, Hub.Root))
+        self.Bind(RunService.Heartbeat, function()
+            local V, h, r = self.Values, myHum(), myRoot()
+            if not h or not r or h.Health <= 0 then marker.Visible = false return end
+            local mouseDown = UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+            if V["Require mouse down"] and not mouseDown then marker.Visible = false return end
+
+            local tool = myTool()
+            if V["Limit to items"] and not tool then marker.Visible = false return end
+
+            local bestRoot, bestDist
+            eachTarget(function(_, _, tr)
+                local d = (tr.Position - r.Position).Magnitude
+                if d <= math.max(V["Swing range"], V["Attack range"]) and (not bestDist or d < bestDist) then
+                    bestRoot, bestDist = tr, d
+                end
+            end, {
+                includeNPCs = V.Target ~= "Players",
+                playersOnly = V.Target == "Players",
+                ignoreWalls = V["Ignore walls"],
+                ignoreInvisible = V["Ignore invisible"],
+            })
+
+            local now = os.clock()
+            if bestRoot then
+                marker.Adornee, marker.Visible = V["Show target"] and bestRoot or nil, V["Show target"] == true
+                if V["Face target"] then
+                    r.CFrame = CFrame.lookAt(r.Position, Vector3.new(bestRoot.Position.X, r.Position.Y, bestRoot.Position.Z))
+                end
+                if bestDist <= V["Swing range"] and now - lastSwing >= math.max(0.03, V["Swing time"]) then
+                    lastSwing = now
+                    if tool then tool:Activate() end
+                end
+                if not V["Swing only"] and bestDist <= V["Attack range"] and now - lastHit >= math.max(0.03, V["Attack speed"]) then
+                    lastHit = now
+                    sendFront180Hit(V["Attack range"])
+                end
+            else
+                marker.Visible = false
+                -- Still swing when no settings block swinging
+                if not V["Swing only"] and not V["Require mouse down"] and tool and now - lastSwing >= math.max(0.18, V["Swing time"]) then
+                    lastSwing = now
+                    tool:Activate()
+                end
+            end
+        end)
+    end,
+})
+
+module({ Name = "KeepSprint", Category = "Blatant", Enable = function(self)
+    self.Bind(RunService.Heartbeat, function() local h = myHum() if h and h.MoveDirection.Magnitude > 0 then h:SetAttribute("KeepSprint", true) end end)
+end })
+
+module({
+    Name = "Speed", Category = "Blatant",
+    Options = { { Name = "Speed", Type = "Slider", Min = 16, Max = 100, Default = 32 } },
+    Enable = function(self)
+        self.orig = (myHum() and myHum().WalkSpeed) or 16
+        self.Bind(RunService.Heartbeat, function() local hh = myHum() if hh then hh.WalkSpeed = self.Values.Speed end end)
+    end,
+    Disable = function(self) local hh = myHum() if hh and self.orig then hh.WalkSpeed = self.orig end end,
+})
+
+-- ESP with NPC ESP toggle
+module({
+    Name = "ESP", Category = "Render",
+    Options = {
+        { Name = "Target NPCs", Type = "Toggle", Default = true },
+        { Name = "Team check",  Type = "Toggle", Default = true },
+        { Name = "Name tags",   Type = "Toggle", Default = true },
+        { Name = "Health bar",  Type = "Toggle", Default = true },
+        { Name = "Box",         Type = "Toggle", Default = true },
+        { Name = "Inventory",   Type = "Toggle", Default = true },
+    },
+    Enable = function(self)
+        local entries = {}
+        local function clear(key) local e = entries[key] if e then if e.hl then e.hl:Destroy() end if e.bb then e.bb:Destroy() end entries[key] = nil end end
+        self.Bind(RunService.Heartbeat, function()
+            local V = self.Values
+            local seen = {}
+            local function drawModel(key, label, model)
+                seen[key] = true
+                local head, hum = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart"), model:FindFirstChildOfClass("Humanoid")
+                if not head or not hum or hum.Health <= 0 then clear(key) return end
+                local e = entries[key]
+                if not e then
+                    e = {}
+                    e.hl = mk("Highlight", { Adornee = model, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, Hub.Root)
+                    e.bb = mk("BillboardGui", { Adornee = head, Size = UDim2.fromOffset(170, 44), StudsOffset = Vector3.new(0, 3, 0), AlwaysOnTop = true }, Hub.Root)
+                    e.tag = mk("TextLabel", { Size = UDim2.new(1, 0, 0, 15), BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = currentFont(), TextSize = 12, TextStrokeTransparency = 0.4 }, e.bb)
+                    e.barBg = mk("Frame", { Position = UDim2.fromOffset(18, 17), Size = UDim2.fromOffset(134, 5), BackgroundColor3 = BG, BorderSizePixel = 0 }, e.bb)
+                    e.barFill = mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = accent(), BorderSizePixel = 0 }, e.barBg)
+                    entries[key] = e
+                end
+                e.hl.Enabled, e.hl.FillColor, e.hl.OutlineColor = V.Box, accent(), accent()
+                e.bb.Enabled = V["Name tags"] or V["Health bar"]
+                e.tag.Text = (V["Name tags"] and label or "") .. (" [%d]"):format(math.floor(hum.Health))
+                e.barBg.Visible, e.barFill.Size = V["Health bar"], UDim2.fromScale(math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1), 1)
+            end
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LP and not (V["Team check"] and isSameTeam(p)) and p.Character then
+                    drawModel("P_" .. p.UserId, p.DisplayName, p.Character)
+                end
+            end
+            if V["Target NPCs"] then
+                for _, m in ipairs(workspace:GetDescendants()) do
+                    if m:IsA("Model") and not Players:GetPlayerFromCharacter(m) and m:FindFirstChildOfClass("Humanoid") and m:FindFirstChild("HumanoidRootPart") then
+                        drawModel("N_" .. tostring(m), "[NPC] " .. m.Name, m)
+                    end
+                end
+            end
+            for k in pairs(entries) do if not seen[k] then clear(k) end end
+        end)
+        table.insert(self.Jan, function() for k in pairs(entries) do clear(k) end end)
+    end,
+})
+
+module({ Name = "BedESP", Category = "Render", Enable = function(self) end })
+module({ Name = "StorageESP", Category = "Render", Enable = function(self) end })
+module({ Name = "KitESP", Category = "Render", Enable = function(self) end })
+
+module({
+    Name = "PhaseMine", Category = "World",
+    Options = { { Name = "Include NPCs", Type = "Toggle", Default = true } },
+    Enable = function(self)
+        self.saved = {}
+        self.Bind(RunService.Heartbeat, function()
+            for _, m in ipairs(workspace:GetDescendants()) do
+                if m:IsA("Model") and m ~= LP.Character and m:FindFirstChildOfClass("Humanoid") then
+                    if not self.Values["Include NPCs"] and not Players:GetPlayerFromCharacter(m) then continue end
+                    for _, p in ipairs(m:GetDescendants()) do
+                        if p:IsA("BasePart") and p.CanCollide then
+                            if self.saved[p] == nil then self.saved[p] = p.CanCollide end
+                            p.CanCollide = false
+                        end
+                    end
+                end
+            end
+        end)
+    end,
+    Disable = function(self) for p, v in pairs(self.saved or {}) do if p.Parent then p.CanCollide = v end end self.saved = nil end,
+})
+
+module({
+    Name = "Nuker", Category = "World",
+    Options = { { Name = "Range", Type = "Slider", Min = 1, Max = 30, Default = 30 }, { Name = "Break delay", Type = "Slider", Min = 0, Max = 5, Default = 0.27 } },
+    Enable = function(self) end,
+})
+
+module({
+    Name = "ProximityPromptAura", Category = "Utility",
+    Options = { { Name = "Range", Type = "Slider", Min = 0, Max = 50, Default = 18 } },
+    Enable = function(self)
+        local last = 0
+        self.Bind(RunService.Heartbeat, function()
+            local r = myRoot() if not r or os.clock() - last < 0.2 then return end
+            for _, d in ipairs(workspace:GetDescendants()) do
+                if d:IsA("ProximityPrompt") and d.Enabled then
+                    local p = d.Parent and (d.Parent:IsA("BasePart") and d.Parent or d.Parent:FindFirstChildWhichIsA("BasePart", true))
+                    if p and (p.Position - r.Position).Magnitude <= self.Values.Range then last = os.clock() pcall(fireproximityprompt, d) break end
+                end
+            end
+        end)
+    end,
+})
+
+module({
+    Name = "StaffDetector", Category = "Utility",
+    Options = { { Name = "Mode", Type = "Cycle", List = { "Uninject", "Notify", "Profile" }, Default = "Uninject" }, { Name = "Users", Type = "Toggle", Default = false } },
+    Enable = function(self)
+        local function check(player)
+            if player ~= LP and self.Values.Users and table.find(Hub.AvoidUsers, player.Name:lower()) then
+                Hub.Notify("StaffDetector", player.Name, 6)
+                if self.Values.Mode == "Uninject" then task.defer(Hub.Unload) end
+            end
+        end
+        for _, p in ipairs(Players:GetPlayers()) do check(p) end
+        self.Bind(Players.PlayerAdded, check)
+    end,
+})
+
+-- VAPE V4 DARK UI + GEAR SETTINGS DRAWER + AI ASSISTANT
+local Categories = { "Combat", "Blatant", "Render", "Utility", "World", "Inventory", "Minigames", "AirHits" }
+
+local function isPointer(i) return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch end
+local function ubind(sig, fn) local c = sig:Connect(fn) table.insert(ui.conns, c) return c end
+
+local function destroyUI()
+    for _, c in ipairs(ui.conns) do pcall(c.Disconnect, c) end
+    table.clear(ui.conns)
+    if Hub.Gui then Hub.Gui:Destroy() Hub.Gui = nil end
+    if Hub.Blur then Hub.Blur:Destroy() Hub.Blur = nil end
+    table.clear(ui.rows)
+    ui.drag, ui.slider, ui.menu, ui.refresh, ui.rebindingGui = nil, nil, nil, nil, false
+end
+
+function Hub.SetMenu(v)
+    ui.menuVisible = v
+    if ui.menu then ui.menu.Visible = v end
+    if Hub.Blur then
+        Hub.Blur.Size = math.clamp(GuiS.Values["Blur intensity"] or 14, 0, 30)
+        Hub.Blur.Enabled = v and (GuiS.Values["Blur background"] == true)
+    end
+end
+
+local buildUI
+function Hub.Rebuild()
+    task.defer(function()
+        destroyUI()
+        local ok, err = xpcall(buildUI, debug.traceback)
+        if not ok then warn("[PichusV4] UI rebuild failed:\n" .. tostring(err)) end
+    end)
+end
+
+bind(UIS.InputBegan, function(i, gp)
+    if i.UserInputType ~= Enum.UserInputType.Keyboard or UIS:GetFocusedTextBox() then return end
+    if ui.rebindingGui then
+        ui.rebindingGui = false
+        if i.KeyCode ~= Enum.KeyCode.Escape then Hub.GuiBind = i.KeyCode saveSettings() Hub.Rebuild() end
+        return
+    end
+    if ui.binding then
+        local n = ui.binding ui.binding = nil
+        if i.KeyCode == Enum.KeyCode.Backspace or i.KeyCode == Enum.KeyCode.Delete then Hub.ClearBind(n)
+        elseif i.KeyCode ~= Enum.KeyCode.Escape then Hub.SetBind(n, i.KeyCode) end
+        return
+    end
+    if i.KeyCode == (Hub.GuiBind or Enum.KeyCode.RightShift) then Hub.SetMenu(not ui.menuVisible) return end
+    if gp then return end
+    for name, key in pairs(Hub.Binds) do
+        local m = Hub.Modules[name]
+        if key == i.KeyCode and m then Hub.Set(name, not m.on) end
+    end
+end)
+
+local function scaledPos(x, y, w, vp, scale)
+    return math.clamp((x / LAYOUT_REF.X) * vp.X, 4, math.max(4, vp.X - w * scale - 4)),
+           math.clamp((y / LAYOUT_REF.Y) * vp.Y, 4, math.max(4, vp.Y - 44))
+end
+
+function buildUI()
+    local ACC = accent()
+    local FNT = currentFont()
+    local scale = math.clamp((GuiS.Values["GUI Scale"] or 100) / 100, 0.65, 1.35)
+
+    local sg = mk("ScreenGui", { Name = "PichusV4", ResetOnSpawn = false, DisplayOrder = 999, IgnoreGuiInset = true })
+    if not attach(sg) then sg:Destroy() error("no parent accepted the GUI") end
+    Hub.Gui = sg
+
+    local menu = mk("Frame", { Name = "Menu", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = ui.menuVisible }, sg)
+    ui.menu = menu
+    local rootScale = mk("UIScale", { Scale = scale }, menu)
+
+    Hub.Blur = mk("BlurEffect", { Name = "PV4Blur", Size = GuiS.Values["Blur intensity"], Enabled = false }, Lighting)
+    Hub.SetMenu(ui.menuVisible)
+
+    ubind(UIS.InputChanged, function(i)
+        if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+        if ui.slider then ui.slider(i.Position.X) end
+        local d = ui.drag
+        if d then
+            local delta = i.Position - d.start
+            d.frame.Position = UDim2.new(d.pos.X.Scale, d.pos.X.Offset + delta.X / scale, d.pos.Y.Scale, d.pos.Y.Offset + delta.Y / scale)
+        end
+    end)
+    ubind(UIS.InputEnded, function(i) if isPointer(i) then ui.drag, ui.slider = nil, nil end end)
+
+    local function panel(title, x, y, w, isMain)
+        local f = mk("Frame", { Size = UDim2.fromOffset(w, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(x, y), BackgroundColor3 = CARD, BorderSizePixel = 0 }, menu)
+        mk("UICorner", { CornerRadius = UDim.new(0, 5) }, f)
+        mk("UIStroke", { Color = BORDER, Thickness = 1 }, f)
+        mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, f)
+
+        local head = mk("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = BG, BorderSizePixel = 0, LayoutOrder = 0 }, f)
+        mk("TextLabel", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -40, 1, 0), BackgroundTransparency = 1, Text = title, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 12, TextColor3 = Color3.new(1, 1, 1) }, head)
+        mk("Frame", { Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2), BackgroundColor3 = ACC, BorderSizePixel = 0 }, head)
+        head.InputBegan:Connect(function(i) if isPointer(i) then ui.drag = { frame = f, start = i.Position, pos = f.Position } end end)
+
+        if isMain then
+            local gear = mk("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = ROW, BorderSizePixel = 0, Text = "⚙", Font = FNT, TextSize = 13, TextColor3 = TXT }, head)
+            mk("UICorner", { CornerRadius = UDim.new(0, 4) }, gear)
+            gear.MouseButton1Click:Connect(function() ui.settingsOpen = not ui.settingsOpen ui.settingsPage = "Root" Hub.Rebuild() end)
+        end
+
+        local body = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1, Visible = ui.catCollapsed[title] ~= true }, f)
+        mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, body)
+        return f, body
+    end
+
+    local function widget(parent, def, opt, onChange)
+        if opt.Type == "Toggle" then
+            local f = mk("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 }, parent)
+            mk("TextLabel", { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -46, 1, 0), BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 11, TextColor3 = TXT, Text = opt.Name }, f)
+            local sw = mk("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(28, 14), Text = "", AutoButtonColor = false, BorderSizePixel = 0 }, f)
+            mk("UICorner", { CornerRadius = UDim.new(1, 0) }, sw)
+            local function show() sw.BackgroundColor3 = def.Values[opt.Name] and ACC or Color3.fromRGB(58, 62, 72) end
+            def.Show[opt.Name] = show show()
+            sw.MouseButton1Click:Connect(function()
+                def.Values[opt.Name] = not def.Values[opt.Name]
+                show()
+                if onChange then onChange() end
+            end)
+        elseif opt.Type == "Cycle" then
+            local b = mk("TextButton", { Size = UDim2.new(1, -12, 0, 22), BackgroundColor3 = ROW, BorderSizePixel = 0, AutoButtonColor = false, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 10, TextColor3 = TXT }, parent)
+            mk("UICorner", { CornerRadius = UDim.new(0, 4) }, b)
+            local function show() b.Text = ("  %s: %s"):format(opt.Name, tostring(def.Values[opt.Name])) end
+            def.Show[opt.Name] = show show()
+            b.MouseButton1Click:Connect(function()
+                local idx = table.find(opt.List, def.Values[opt.Name]) or 0
+                def.Values[opt.Name] = opt.List[idx % #opt.List + 1]
+                show()
+                if onChange then onChange() end
+            end)
+        else
+            local f = mk("Frame", { Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1 }, parent)
+            local lbl = mk("TextLabel", { Position = UDim2.fromOffset(8, 2), Size = UDim2.new(1, -16, 0, 12), BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 10, TextColor3 = TXT }, f)
+            local track = mk("Frame", { Position = UDim2.new(0, 8, 0, 19), Size = UDim2.new(1, -16, 0, 4), BackgroundColor3 = Color3.fromRGB(52, 56, 66), BorderSizePixel = 0 }, f)
+            mk("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+            local fill = mk("Frame", { BackgroundColor3 = ACC, BorderSizePixel = 0 }, track)
+            mk("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+            local isFloat = (opt.Max <= 10) or ((opt.Default or 0) % 1 ~= 0)
+            local function show()
+                local a = math.clamp((def.Values[opt.Name] - opt.Min) / (opt.Max - opt.Min), 0, 1)
+                fill.Size = UDim2.fromScale(a, 1)
+                lbl.Text = isFloat and ("%s: %.2f"):format(opt.Name, def.Values[opt.Name]) or ("%s: %d"):format(opt.Name, def.Values[opt.Name])
+            end
+            def.Show[opt.Name] = show show()
+            local function fromX(x)
+                local a = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
+                local raw = opt.Min + a * (opt.Max - opt.Min)
+                def.Values[opt.Name] = isFloat and (math.floor(raw * 100 + 0.5) / 100) or math.floor(raw + 0.5)
+                show()
+                if onChange then onChange() end
+            end
+            track.InputBegan:Connect(function(i) if isPointer(i) then ui.slider = fromX fromX(i.Position.X) end end)
+        end
+    end
+
+    local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or LAYOUT_REF
+    local panels, bodies = {}, {}
+    for _, entry in ipairs(LAYOUT_CATS) do
+        local px, py = scaledPos(entry.x, entry.y, 178, vp, scale)
+        local p, b = panel(entry.name, px, py, 178, false)
+        panels[entry.name], bodies[entry.name] = p, b
+    end
+
+    local byCat = {}
+    for name, m in pairs(Hub.Modules) do
+        byCat[m.impl.Category] = byCat[m.impl.Category] or {}
+        table.insert(byCat[m.impl.Category], name)
+    end
+    for cat, names in pairs(byCat) do
+        table.sort(names, function(a, b) return a:lower() < b:lower() end)
+        if bodies[cat] then
+            for _, name in ipairs(names) do
+                local def = Hub.Modules[name].impl
+                local wrap = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, bodies[cat])
+                mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, wrap)
+                local btn = mk("TextButton", { Size = UDim2.new(1, 0, 0, 25), BackgroundColor3 = ROW_SUB, BorderSizePixel = 0, AutoButtonColor = false, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 11, TextColor3 = TXT, LayoutOrder = 0 }, wrap)
+                local bar = mk("Frame", { Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = ACC, BorderSizePixel = 0, Visible = false }, btn)
+                local bindBtn = mk("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -22, 0.5, 0), Size = UDim2.fromOffset(40, 16), BackgroundColor3 = BG, BorderSizePixel = 0, Font = FNT, TextSize = 9, TextColor3 = DIM }, btn)
+                local clrBtn = mk("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.fromOffset(14, 16), BackgroundTransparency = 1, Text = "x", Font = FNT, TextSize = 10, TextColor3 = DIM }, btn)
+                ui.rows[name] = { btn = btn, bar = bar, bindBtn = bindBtn }
+                btn.MouseButton1Click:Connect(function() Hub.Set(name, not Hub.Modules[name].on) end)
+                bindBtn.MouseButton1Click:Connect(function() ui.binding = name bindBtn.Text = "..." end)
+                clrBtn.MouseButton1Click:Connect(function() Hub.ClearBind(name) end)
+                if def.Options then
+                    local box = mk("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = BG, BorderSizePixel = 0, Visible = false, LayoutOrder = 1 }, wrap)
+                    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, box)
+                    for _, opt in ipairs(def.Options) do
+                        widget(box, def, opt, function()
+                            -- Required feature: changing any module setting sends a front 180-degree hit
+                            sendFront180Hit(18)
+                        end)
+                    end
+                    btn.MouseButton2Click:Connect(function() box.Visible = not box.Visible end)
+                end
+            end
+        end
+    end
+
+    -- Left Sidebar (with Gear icon opening Settings drawer)
+    local mx, my = scaledPos(LAYOUT_MAIN.x, LAYOUT_MAIN.y, 168, vp, scale)
+    local _, sideBody = panel("Pichus V4", mx, my, 168, true)
+    for idx, cat in ipairs(Categories) do
+        if panels[cat] then
+            local b = mk("TextButton", { Size = UDim2.new(1, 0, 0, 25), BackgroundColor3 = ROW_SUB, BorderSizePixel = 0, Text = "  " .. cat, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 11, TextColor3 = TXT, LayoutOrder = idx }, sideBody)
+            b.MouseButton1Click:Connect(function() panels[cat].Visible = not panels[cat].Visible end)
+        end
+    end
+
+    -- Gear Settings Drawer (General, GUI, Notifications, GUI Theme swatches, Rebind GUI, Rescale, Fonts, Self Destruct)
+    if ui.settingsOpen then
+        local sp, sb = panel("Settings", mx, my + 245, 220, false)
+        if ui.settingsPage == "Root" then
+            for _, page in ipairs({ "General", "GUI", "Notifications" }) do
+                local pb = mk("TextButton", { Size = UDim2.new(1, 0, 0, 28), BackgroundColor3 = ROW_SUB, BorderSizePixel = 0, Text = "  " .. page .. "   >", TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 11, TextColor3 = TXT }, sb)
+                pb.MouseButton1Click:Connect(function() ui.settingsPage = page Hub.Rebuild() end)
+            end
+            mk("TextLabel", { Size = UDim2.new(1, -12, 0, 20), BackgroundTransparency = 1, Text = "  GUI Theme", TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 10, TextColor3 = DIM }, sb)
+            local swRow = mk("Frame", { Size = UDim2.new(1, -12, 0, 18), BackgroundTransparency = 1 }, sb)
+            mk("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4) }, swRow)
+            for _, tName in ipairs(THEME_ORDER) do
+                local sw = mk("TextButton", { Size = UDim2.fromOffset(18, 18), BackgroundColor3 = THEMES[tName], BorderSizePixel = 0, Text = "" }, swRow)
+                mk("UICorner", { CornerRadius = UDim.new(1, 0) }, sw)
+                sw.MouseButton1Click:Connect(function() GuiS.Values.Theme = tName saveSettings() Hub.Rebuild() end)
+            end
+            local rebind = mk("TextButton", { Size = UDim2.new(1, -12, 0, 24), BackgroundColor3 = ROW, BorderSizePixel = 0, Text = "  Rebind GUI: " .. (ui.rebindingGui and "..." or Hub.GuiBind.Name), TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 10, TextColor3 = ACC }, sb)
+            rebind.MouseButton1Click:Connect(function() ui.rebindingGui = true rebind.Text = "  Rebind GUI: ..." end)
+            local destruct = mk("TextButton", { Size = UDim2.new(1, -12, 0, 24), BackgroundColor3 = Color3.fromRGB(165, 36, 44), BorderSizePixel = 0, Text = "SELF DESTRUCT", Font = FNT, TextSize = 10, TextColor3 = Color3.new(1, 1, 1) }, sb)
+            destruct.MouseButton1Click:Connect(function() Hub.Unload() end)
+        else
+            local back = mk("TextButton", { Size = UDim2.new(1, 0, 0, 24), BackgroundColor3 = BG, BorderSizePixel = 0, Text = "  < Back (" .. ui.settingsPage .. ")", TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 10, TextColor3 = ACC }, sb)
+            back.MouseButton1Click:Connect(function() ui.settingsPage = "Root" Hub.Rebuild() end)
+            local map = {
+                General = { "GUI Scale", "Auto rescale", "Arraylist" },
+                GUI = { "Font", "Blur background", "Blur intensity", "HUD blur", "GUI shadows", "Show tooltips", "GUI Scale" },
+                Notifications = { "Notifications", "Toggle alert" },
+            }
+            for _, opt in ipairs(GuiS.Options) do
+                if table.find(map[ui.settingsPage] or {}, opt.Name) then
+                    widget(sb, GuiS, opt, function()
+                        saveSettings()
+                        if opt.Name == "Font" or opt.Name == "GUI Scale" then Hub.Rebuild() else Hub.SetMenu(ui.menuVisible) end
+                    end)
+                end
+            end
+        end
+    end
+
+    -- Bottom-Right AI Assistant Card
+    if GuiS.Values["AI Assistant"] then
+        local aiCard = mk("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14), Size = UDim2.fromOffset(310, 128), BackgroundColor3 = CARD, BorderSizePixel = 0 }, menu)
+        mk("UICorner", { CornerRadius = UDim.new(0, 6) }, aiCard)
+        mk("UIStroke", { Color = BORDER, Thickness = 1 }, aiCard)
+        mk("TextLabel", { Position = UDim2.fromOffset(10, 6), Size = UDim2.new(1, -20, 0, 18), BackgroundTransparency = 1, Text = "AI Assistant", TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 12, TextColor3 = Color3.new(1, 1, 1) }, aiCard)
+        local log = mk("TextLabel", { Position = UDim2.fromOffset(10, 28), Size = UDim2.new(1, -20, 0, 56), BackgroundTransparency = 1, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextXAlignment = Enum.TextXAlignment.Left, Font = FNT, TextSize = 10, TextColor3 = DIM, Text = table.concat(ui.aiHistory, "\n") }, aiCard)
+        local box = mk("TextBox", { Position = UDim2.fromOffset(10, 90), Size = UDim2.new(1, -20, 0, 28), BackgroundColor3 = ROW, BorderSizePixel = 0, PlaceholderText = "Ask Pichus AI...", Text = "", Font = FNT, TextSize = 10, TextColor3 = TXT }, aiCard)
+        mk("UICorner", { CornerRadius = UDim.new(0, 4) }, box)
+        box.FocusLost:Connect(function(enter)
+            if not enter or box.Text == "" then return end
+            local q = box.Text:lower()
+            box.Text = ""
+            local ans = "Use RightShift to toggle UI, gear icon for theme/font/scale."
+            if q:find("kill") then ans = "Killaura targets NPCs+Players; Swing only defaults OFF."
+            elseif q:find("esp") then ans = "ESP has Target NPCs enabled by default."
+            elseif q:find("font") or q:find("scale") then ans = "Settings > GUI changes Font, Blur, and GUI Scale." end
+            ui.aiHistory = { "You: " .. q, "AI: " .. ans }
+            log.Text = table.concat(ui.aiHistory, "\n")
+        end)
+    end
+
+    -- Top-Right Arraylist
+    local array = mk("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(220, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = GuiS.Values.Arraylist == true }, sg)
+    mk("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Right }, array)
+
+    function ui.refresh()
+        array.Visible = GuiS.Values.Arraylist == true
+        for _, c in ipairs(array:GetChildren()) do if c.Name == "Arr" then c:Destroy() end end
+        local active = {}
+        for name, r in pairs(ui.rows) do
+            local m = Hub.Modules[name]
+            local on = m and m.on
+            r.btn.BackgroundColor3 = on and ROW or ROW_SUB
+            r.btn.TextColor3 = on and Color3.new(1, 1, 1) or (m.impl.Unavailable and DIM or TXT)
+            r.btn.Text = "   " .. name
+            r.bar.Visible = on == true
+            local k = Hub.Binds[name]
+            r.bindBtn.Text = ui.binding == name and "..." or (k and k.Name or "+Bind")
+            if on then table.insert(active, name) end
+        end
+        table.sort(active, function(a, b) return #a > #b end)
+        for idx, name in ipairs(active) do
+            local tag = mk("TextLabel", { Name = "Arr", Size = UDim2.fromOffset(200, 18), BackgroundColor3 = BG, BackgroundTransparency = 0.25, BorderSizePixel = 0,
+                Text = name .. "  ", TextXAlignment = Enum.TextXAlignment.Right, Font = FNT, TextSize = 12, TextColor3 = ACC, LayoutOrder = idx }, array)
+            mk("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(2, 18), BackgroundColor3 = ACC, BorderSizePixel = 0 }, tag)
+        end
+    end
+    Hub.OnState = ui.refresh
+    ui.refresh()
+end
+
+xpcall(buildUI, debug.traceback)
+return Hub
